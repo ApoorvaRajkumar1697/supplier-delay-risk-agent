@@ -1,0 +1,306 @@
+# Everything the data and the interview do not settle.
+#
+# Rule: a value that is not in the data is marked unknown and listed here. It is never invented.
+#
+# Fields
+#   id           A1, A2, ...
+#   statement    what is assumed or unknown, in one sentence
+#   status       open     the customer should decide or supply it; recommendations that depend on it say so
+#                applied  a reading or convention the tools apply; the customer may overturn it, but no decision is needed now
+#   source       why it is not settled: not_in_data | interview_ambiguous | convention
+#   owner        the role that can answer (Materials Planning Lead or Procurement Operations Manager); a role, so the answer does not depend on one person
+#   default      what the tools do until it is answered
+#   effect       what changes if the default is wrong
+#   rule_ids     the rules it touches
+#   shown_when   the situations in which the scan lists it (optional; the tools that make a plan add their own). The names are a closed
+#                set the code computes: always | unreliable_vendor_line | reliability_bar | uncovered_demand | case_raised | overdue_demand |
+#                overdue_inbound | partially_covered_demand |
+#                case_resolved | transfer_considered | suppliers_considered | plan_uses_transfer | plan_uses_supplier |
+#                incumbent_named | safety_goal
+
+assumptions:
+  - id: A1
+    statement: Transfer lead time between plants is unknown.
+    status: open
+    source: not_in_data
+    owner: Materials Planning Lead
+    default: A transfer is planned as available but its arrival is unknown. The recommendation states the date by which the units must arrive, says the plan relies on an unknown, and names a fallback that does not rely on the transfer when one exists.
+    effect: If transfers are slower than the time left, the primary resolution fails and the fallback applies.
+    rule_ids: [BR-07]
+    shown_when: [plan_uses_transfer]
+
+  - id: A2
+    statement: Transfer cost is unknown.
+    status: open
+    source: not_in_data
+    owner: Procurement Operations Manager
+    default: Cost is not compared; the cost axis counts as neutral.
+    effect: A transfer might be more expensive than an order, which would not change the order of preference but would change the trade-off shown.
+    rule_ids: [BR-07, BR-11]
+    shown_when: [plan_uses_transfer]
+
+  - id: A3
+    statement: The price premium of an alternate supplier is unknown (the interview says a premium is acceptable but gives no amount).
+    status: open
+    source: not_in_data
+    owner: Procurement Operations Manager
+    default: No premium is computed; the price is not compared.
+    effect: The cost of the recommendation cannot be stated.
+    rule_ids: [BR-11]
+    shown_when: [plan_uses_supplier]
+
+  - id: A4
+    statement: The capacity of an alternate supplier is unknown, so it is assumed able to supply the quantity needed.
+    status: open
+    source: not_in_data
+    owner: Procurement Operations Manager
+    default: An eligible supplier is allocated up to the quantity still needed.
+    effect: If the supplier cannot deliver the quantity, the plan covers less than shown.
+    rule_ids: [BR-10]
+    shown_when: [plan_uses_supplier]
+
+  - id: A5
+    statement: '"Near-term" demand is not defined.'
+    status: open
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: Every dated demand and inbound line in the data is considered.
+    effect: A narrower horizon could hide a later shortage; a wider one could raise more cases.
+    rule_ids: [BR-01]
+    shown_when: [always]
+
+  - id: A6
+    statement: '"North of ninety percent on-time" is read as strictly above the bar (on_time_bar); a vendor exactly at the bar is not reliable.'
+    status: open
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: Strictly above the bar is reliable.
+    effect: A vendor at exactly the bar would become eligible if the reading were "at least".
+    rule_ids: [BR-10]
+    shown_when: [reliability_bar]
+
+  - id: A7
+    statement: >
+      The interview describes the critical-path concern as "a vendor who misses half their dates", a colloquial extreme, and gives
+      a bar only for a reliable supplier. An unreliable vendor is read as one at or below that same bar.
+    status: open
+    source: interview_ambiguous
+    owner: Procurement Operations Manager
+    default: The same bar is used for both, so a vendor not reliable enough to use as an alternate is also not trusted on the critical path.
+    effect: A lower bar (for example one that matches "half their dates") would raise fewer critical-path cases; the same bar raises more.
+    rule_ids: [BR-03, BR-10]
+    shown_when: [unreliable_vendor_line, reliability_bar]
+
+  - id: A8
+    statement: '"Top quality tier" is read as rating A, the best of the tiers the schema enumerates.'
+    status: applied
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: Only rating A qualifies.
+    effect: Allowing rating B would admit more suppliers.
+    rule_ids: [BR-10]
+
+  - id: A9
+    statement: A supplier's expected arrival is the as-of date plus its average lead time (the data has no lead time per order).
+    status: applied
+    source: not_in_data
+    owner: Procurement Operations Manager
+    default: As-of date plus average lead time in days.
+    effect: A supplier with a longer actual lead time may arrive too late.
+    rule_ids: [BR-10]
+    shown_when: [suppliers_considered]
+
+  - id: A10
+    statement: >
+      A sending plant's spare stock is the lowest point of its own projected balance over the horizon, minus its safety stock,
+      never below zero. Its own open demand counts, forecast included. Its own open inbound lines do not count, because a
+      sender should not give away stock it only has if a late delivery arrives. Forecast never raises a signal or justifies
+      spend; here it only limits what a sender may give.
+    status: open
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: >
+      Time-phased, forecast counted, own inbound not counted. The briefing also gives two labelled alternative figures: spare
+      with the sender's forecast ignored, and spare counting the sender's own inbound lines (which shows how much a larger
+      transfer would depend on them).
+    effect: Ignoring the sender's forecast, or counting its inbound lines, makes more stock available and can turn a partial transfer into a full one.
+    rule_ids: [BR-08]
+    shown_when: [transfer_considered]
+
+  - id: A11
+    statement: >
+      The projection consumes stock in due-date order, because a balance is date-based. This can cover a lower-priority order
+      that is due earlier while a higher-priority order due later waits, which the interview ("high-priority first, always")
+      would not want.
+    status: open
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: >
+      The projection stays date-based. Units that are secured by a plan go to the nearest high-priority requirement first.
+      Where the date-based projection covers a lower-priority order while a higher-priority one waits, the briefing says so and
+      leaves the decision to the Materials Planning Lead (holding stock back for the higher-priority order).
+    effect: Reserving stock for high priority would change which requirements the projection shows as short.
+    rule_ids: [BR-04, BR-12]
+    shown_when: [uncovered_demand]
+
+  - id: A12
+    statement: A requirement with status PartiallyCovered is counted at its full quantity (the data has no covered quantity).
+    status: applied
+    source: not_in_data
+    owner: Materials Planning Lead
+    default: Full quantity.
+    effect: The need could be overstated.
+    rule_ids: [BR-04]
+    shown_when: [partially_covered_demand]
+    in_dataset: false   # no record in the delivered dataset exercises this; the schema allows it
+
+  - id: A13
+    statement: Stock from an inbound line is usable on its confirmed delivery date.
+    status: applied
+    source: convention
+    owner: Materials Planning Lead
+    default: Same day.
+    effect: If receiving takes days, the shortage window is longer.
+    rule_ids: [BR-01]
+    shown_when: [always]
+
+  - id: A14
+    statement: The weights of the option score are a proposal, not given by the customer.
+    status: open
+    source: not_in_data
+    owner: Procurement Operations Manager
+    default: Weights are set with the scorer and shown as a proposal. The customer's order decides between kinds of option; the score only ranks within a kind.
+    effect: Different weights could change the order of two eligible suppliers.
+    rule_ids: [BR-17]
+    shown_when: [case_resolved]
+
+  - id: A15
+    statement: The preferred order is rough in the interview notes; it is applied as the customer's order and any deviation is stated.
+    status: applied
+    source: interview_ambiguous
+    owner: Procurement Operations Manager
+    default: Transfer, then alternate approved supplier, then partial split, then incumbent expedite.
+    effect: A different order would change the primary resolution.
+    rule_ids: [BR-17]
+    shown_when: [case_resolved]
+
+  - id: A16
+    statement: Whether the incumbent vendor can offer an earlier date is not in the data.
+    status: open
+    source: not_in_data
+    owner: Procurement Operations Manager
+    default: Reported as not in the data; used only as a last resort.
+    effect: None unless the customer tries an expedite.
+    rule_ids: [BR-09]
+    shown_when: [incumbent_named]
+
+  - id: A17
+    statement: Forecast demand never raises a signal and is shown but not counted.
+    status: applied
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: All signals use the committed view.
+    effect: Counting forecast would raise more cases and spend on forecast, which the customer rejects.
+    rule_ids: [BR-05, BR-06]
+    shown_when: [always]
+
+  - id: A18
+    statement: On-hand stock is as of the as-of date, and no stock moves other than the inbound lines and demands in the data.
+    status: applied
+    source: convention
+    owner: Materials Planning Lead
+    default: Projection starts from on-hand and applies only recorded inbound lines and demands.
+    effect: Unrecorded consumption or receipts are not seen.
+    rule_ids: [BR-14]
+    shown_when: [always]
+
+  - id: A19
+    statement: A demand dated before the as-of date counts as due on the as-of date.
+    status: applied
+    source: convention
+    owner: Materials Planning Lead
+    default: Overdue demand is counted from the as-of date.
+    effect: None if no demand is overdue.
+    rule_ids: [BR-04]
+    shown_when: [overdue_demand]
+    in_dataset: false   # no record in the delivered dataset exercises this; the schema allows it
+
+  - id: A20
+    statement: >
+      The interview says "near-term committed demand"; its requirement notes say "near-term high-priority demand". Detection is therefore
+      on committed demand of any priority, and priority grades the severity: a shortfall that leaves a High-priority committed
+      requirement uncovered is critical; one that leaves only Medium or Low-priority committed requirements uncovered is watch.
+    status: open
+    source: interview_ambiguous
+    owner: Procurement Operations Manager
+    default: >
+      Critical when any High-priority committed requirement is uncovered, in whole or part; spend is justified. Watch when only
+      Medium or Low-priority committed requirements are uncovered: it is shown with its numbers and options, and whether to
+      spend is the customer's decision, because cost matters more when the order is not high priority.
+    effect: If any committed shortfall justified spend, a Medium or Low-only shortfall would become critical; if only High were flagged, it would be quiet.
+    rule_ids: [BR-01, BR-04, BR-11]
+    shown_when: [uncovered_demand, case_raised]
+
+  - id: A21
+    statement: A source that cannot arrive on or before the first uncovered date does not count as covering. It is listed as ruled out with the reason.
+    status: applied
+    source: convention
+    owner: Materials Planning Lead
+    default: Arrival must be on or before the first uncovered date. The arrival time of a transfer is unknown, so the briefing states the date by which it must arrive.
+    effect: A later arrival would leave part of the window uncovered.
+    rule_ids: [BR-10, BR-12]
+    shown_when: [case_resolved]
+
+  - id: A22
+    statement: >
+      A recommendation covers the peak committed shortfall (target A). That can leave the material-plant at zero stock and below
+      its safety stock until the delayed line arrives. Holding the safety stock as well (target B) is shown as a further
+      quantity, not as part of the need.
+    status: open
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: >
+      Need is target A. The briefing shows the balance after the plan, whether safety stock is held, and the further quantity
+      that would hold it with the sources that could supply it.
+    effect: If the customer wants safety stock held as a requirement, the need would rise to target B.
+    rule_ids: [BR-02, BR-04]
+    shown_when: [case_resolved]
+
+  - id: A23
+    statement: An open inbound line whose confirmed delivery date is before the as-of date is overdue and not received. It is counted as arriving on the as-of date and flagged as overdue.
+    status: applied
+    source: convention
+    owner: Materials Planning Lead
+    default: Counted from the as-of date, flagged overdue.
+    effect: A line that never arrives would overstate supply.
+    rule_ids: [BR-14]
+    shown_when: [overdue_inbound]
+    in_dataset: false   # no record in the delivered dataset exercises this; the schema allows it
+
+  - id: A24
+    statement: >
+      When a material-plant has no committed shortfall but is projected below its safety stock, the interview does not say by when
+      a source must arrive. The source is required to arrive by the date of the lowest projected balance; when that is the as-of
+      date itself no source can, so no deadline is applied and each source's arrival date is shown instead.
+    status: open
+    source: interview_ambiguous
+    owner: Materials Planning Lead
+    default: The quantity is target B (safety stock minus the lowest committed balance). Sources are chosen in the customer's order under the deadline above.
+    effect: A later deadline would admit slower sources; none at all would admit every approved reliable supplier whatever its lead time.
+    rule_ids: [BR-02, BR-07, BR-10]
+    shown_when: [safety_goal]
+
+  - id: A25
+    statement: >
+      An internal transfer counts as fully reliable (1.0 on the reliability axis of the option score), because it
+      moves stock the company already holds. The data has no history of how reliably a plant moves stock on time, so the value is the
+      same for every sending plant.
+    status: open
+    source: not_in_data
+    owner: Materials Planning Lead
+    default: Every transfer scores 1.0 on reliability. Transfer lead time is still unknown, so the time axis stays neutral.
+    effect: >
+      One value for every transfer changes no ranking between transfers, and the score never decides between kinds. A transfer
+      reliability per sending plant (its history of moving stock on time) would let the score tell transfer sources apart.
+    rule_ids: [BR-07]
+    shown_when: [transfer_considered]

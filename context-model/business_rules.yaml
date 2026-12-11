@@ -1,0 +1,190 @@
+# The customer's rules and preferences, taken from discovery_interview.md.
+#
+# Every rule carries the speaker and the exact words (quotes), so a reader can see where it came from. A test checks that each
+# quote appears verbatim in discovery_interview.md (markdown emphasis ignored) and that the speaker is right.
+#
+# Fields
+#   id          stable identifier, BR-nn
+#   kind        detect | protect | resolve | avoid | trust | scope
+#   rule        the rule in one plain sentence
+#   quotes      who said it and the words
+#   applies_to  where the rule takes effect: detection, projection, eligibility, allocation, briefing
+#   parameter   the name of a parameter in risk_signals.yaml or resolution_playbook.yaml that the rule sets, if any
+#   notes       how the rule is read where the interview leaves room (see assumptions.yaml)
+#
+# Rules say what the customer wants. They hold no data values (no ids, dates or quantities of records).
+
+rules:
+  - id: BR-01
+    kind: detect
+    rule: Flag a confirmed delivery date that moved later when it puts committed demand at the material-plant it supplies at risk.
+    applies_to: [detection]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "A confirmed date slips, and the first real signal is a planner noticing a gap days later."
+      - speaker: Procurement Operations Manager
+        text: "this specific line moved and it now puts a plant short"
+      - speaker: Materials Planning Lead
+        text: "Confirmed dates slipping later on lines that cover near-term committed demand — top of the list."
+      - speaker: SE notes
+        text: "a *confirmed delivery date that moved later* on a line covering near-term **high-priority** demand"
+    notes: "The Materials Planning Lead says near-term committed demand; the SE notes say near-term high-priority demand. Detection is on committed demand of any priority and priority grades the severity (assumption A20). Near-term is not defined in the interview (assumption A5)."
+
+  - id: BR-02
+    kind: detect
+    rule: Flag stock that is projected to fall below its safety stock.
+    applies_to: [detection, projection]
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "Stock projected to drop below safety stock."
+
+  - id: BR-03
+    kind: detect
+    rule: Flag an unreliable vendor that sits on the critical path, meaning the material-plant would be short, or shorter of stock, without that vendor's inbound line.
+    applies_to: [detection]
+    parameter: on_time_bar
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "a reliable-supplier issue on the critical path — if the only thing standing between me and a stockout is a vendor who misses half their dates, I want to know."
+    notes: "The quote is colloquial; the bar that makes a vendor unreliable is assumption A7 (open), the bar for reliable is A6."
+
+  - id: BR-04
+    kind: protect
+    rule: Protect committed demand (production orders and firm sales orders) first, high priority first.
+    applies_to: [projection, allocation]
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "Protect the committed, high-priority demand first — always."
+      - speaker: Materials Planning Lead
+        text: "I don't care if a forecast slips a week. I care a lot if a production order or a firm sales order is going to go uncovered."
+    notes: "The projection is date-based, so it can cover a lower-priority order due earlier while a higher-priority one waits; that is flagged for the Materials Planning Lead (assumption A11). Priority orders the response and grades the severity; it does not gate detection (A20)."
+
+  - id: BR-05
+    kind: avoid
+    rule: Do not spend to expedite or cover forecast demand.
+    applies_to: [projection, allocation]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "For forecast demand, no — don't spend to expedite a forecast."
+
+  - id: BR-06
+    kind: avoid
+    rule: Stay quiet on material-plants that are not genuinely at risk, to avoid alert fatigue.
+    applies_to: [detection, briefing]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "Flag the thing that's genuinely at risk, stay quiet on the rest."
+      - speaker: Procurement Operations Manager
+        text: "Alert fatigue is real."
+      - speaker: Procurement Operations Manager
+        text: "We have material-plants that sit comfortably above safety stock with steady supply."
+    notes: "Quiet means checked and nothing to raise. The briefing still lists what was checked and what was seen but not raised."
+
+  - id: BR-07
+    kind: resolve
+    rule: Prefer a stock transfer from another plant, because it is fast and uses inventory already paid for.
+    applies_to: [allocation]
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "a transfer is usually my favorite because it's fast and it's inventory we already paid for."
+
+  - id: BR-08
+    kind: resolve
+    rule: A transfer may only use what the sending plant can spare above its own safety stock.
+    applies_to: [eligibility]
+    parameter: sender_keeps_safety_stock
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "I won't strip a sending plant below its own safety stock to cover me."
+      - speaker: Materials Planning Lead
+        text: "So a transfer only counts for what the other site can spare above its buffer."
+    notes: "What counts as spare is assumption A10."
+
+  - id: BR-09
+    kind: resolve
+    rule: Expediting with the incumbent vendor is close to the last resort, because its reliability is poor.
+    applies_to: [allocation]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "\"ask the incumbent to hurry\" is close to our last resort, not our first."
+      - speaker: Procurement Operations Manager
+        text: "their reliability is poor and an expedite promise from them isn't worth much"
+
+  - id: BR-10
+    kind: resolve
+    rule: Top up with a different supplier that is already approved for the material-plant and reliable (on-time strictly above the bar, top quality tier). Never onboard a new vendor and never use one that is not approved.
+    applies_to: [eligibility, allocation]
+    parameter: on_time_bar
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "I'd rather bring in a different, already-approved supplier who's actually dependable"
+      - speaker: Materials Planning Lead
+        text: "We won't onboard a new vendor in a crisis and we won't use one that isn't approved for that material and plant."
+      - speaker: Materials Planning Lead
+        text: "say, north of ninety percent on-time, top quality tier"
+    notes: "North of ninety percent is read as strictly above the bar (A6); top quality tier is read as rating A (A8)."
+
+  - id: BR-11
+    kind: resolve
+    rule: Paying a premium to protect committed production is acceptable. Continuity matters more than cost for high-priority orders.
+    applies_to: [allocation]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "We're willing to pay a premium to protect committed production."
+      - speaker: Procurement Operations Manager
+        text: "continuity matters more when it's a high-priority order"
+    notes: "The size of any premium is not in the data (assumption A3), so cost cannot be compared."
+
+  - id: BR-12
+    kind: resolve
+    rule: Partial coverage of the urgent piece is allowed, but it must be a deliberate choice and not the default.
+    applies_to: [allocation, briefing]
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "Cover the nearest high-priority requirement from whatever's fastest, and let lower-priority or later demand wait for the original delivery."
+      - speaker: Materials Planning Lead
+        text: "it should be a deliberate choice, not the default."
+
+  - id: BR-13
+    kind: trust
+    rule: Show the computed shortfall (how much, by when) and why (which line moved, from which date to which date, which demand it was covering).
+    applies_to: [briefing]
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "Show me the math."
+      - speaker: Materials Planning Lead
+        text: "I want the number — how short, by when — and why: which line moved, from what date to what date, what demand it was covering."
+
+  - id: BR-14
+    kind: trust
+    rule: Every number is calculated from the records, never asserted by the model.
+    applies_to: [briefing]
+    quotes:
+      - speaker: Materials Planning Lead
+        text: "It has to be calculated from the actual records."
+
+  - id: BR-15
+    kind: trust
+    rule: Give the recommendation, the evidence behind it, and a fallback where the first option cannot fully close the gap.
+    applies_to: [allocation, briefing]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "Give me the recommendation, the evidence behind it, and ideally a fallback if the first option can't fully close the gap."
+
+  - id: BR-16
+    kind: scope
+    rule: One clear, correct, well-evidenced recommendation for what is actually broken, not a dashboard of everything.
+    applies_to: [briefing]
+    quotes:
+      - speaker: Procurement Operations Manager
+        text: "One clear, correct, well-evidenced recommendation for the thing that's actually broken beats a dashboard of everything."
+
+  - id: BR-17
+    kind: resolve
+    rule: "The preferred resolution order is: (1) transfer, (2) alternate approved reliable supplier, (3) partial split, (4) incumbent expedite as a last resort."
+    applies_to: [allocation]
+    parameter: resolution_order
+    quotes:
+      - speaker: SE notes
+        text: "(1) stock transfer from a plant with genuine surplus — never dropping the sending plant below its own safety stock; (2) expedite via an alternate, already-approved, reliable supplier (strong on-time record + top quality tier) for whatever the transfer can't cover; (3) partial/split coverage of the urgent piece; (4) expedite with the incumbent only as a last resort, because their reliability is poor."
+    notes: "The notes say the order is rough, so it is applied as the customer's order and any deviation is stated (assumption A15)."

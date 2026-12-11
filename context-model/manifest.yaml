@@ -1,0 +1,71 @@
+# The index of the context layer. The agent loads files from it by topic within a size budget.
+#
+# load: always     in the model's context on every run (kept small)
+# load: narrator   given to the step that writes the briefing, not to the planner
+# load: on_demand  fetched when a topic matches (the get_business_context tool, or the narrator's retrieval)
+# topics are plain words used to match a question or a tool name to a file.
+
+version: 1
+always_budget_chars: 45000      # the always-loaded files together must stay under this
+
+files:
+  - path: glossary.md
+    title: Glossary and how the quantities aggregate
+    load: always
+    topics: [glossary, definition, projected balance, shortfall, safety stock, committed, forecast, quiet, severity, window, counterfactual]
+  - path: business_rules.yaml
+    title: The customer's rules, with the interview quotes
+    load: always
+    topics: [rule, preference, customer, interview, requirement, alert fatigue, protect, transfer, supplier, fallback, evidence]
+  - path: risk_signals.yaml
+    title: Signals, quiet conditions and detection parameters
+    load: always
+    topics: [signal, detection, risk, quiet, severity, threshold, on-time bar, critical path, date slip, parameter, reliable, unreliable, reliability]
+  - path: assumptions.yaml
+    title: Assumptions and unknowns
+    load: on_demand
+    topics: [assumption, unknown, open question, lead time, premium, capacity, horizon, near-term, reliable, unreliable, reliability, on-time bar]
+  - path: agent_guide.md
+    title: How to reason about whether something is at risk, and why
+    load: always
+    topics: [guide, reasoning, how to, question, answer, steps]
+  - path: briefing_guide.md
+    title: How to write the briefing from the evidence
+    load: narrator
+    topics: [briefing, writing, figures, voice, headline, wording, rate, percentage, not in the data, severity words]
+  - path: resolution_playbook.yaml
+    title: Options, their order, constraints and what a recommendation shows
+    load: on_demand
+    topics: [options, resolution, transfer, alternate supplier, partial, split, expedite, incumbent, fallback, scoring, eligibility, recommendation, propose plan, check plan, deviation, violation]
+  - path: relationships.yaml
+    title: Joins between the objects
+    load: on_demand
+    topics: [relationship, join, key, foreign key, path, link]
+  - path: objects/Vendor.md
+    title: Vendor
+    load: on_demand
+    topics: [vendor, supplier, on-time, lead time, quality, approved, incumbent, reliable, unreliable, reliability]
+  - path: objects/MaterialPlant.md
+    title: MaterialPlant
+    load: on_demand
+    topics: [material-plant, plant, material, stock, on hand, safety stock, reorder point, inventory]
+  - path: objects/MaterialRequirements.md
+    title: MaterialRequirements
+    load: on_demand
+    topics: [demand, requirement, production order, sales order, forecast, priority]
+  - path: objects/PurchaseRequirement.md
+    title: PurchaseRequirement
+    load: on_demand
+    topics: [purchase requirement, requisition, request to buy]
+  - path: objects/PurchaseDocument.md
+    title: PurchaseDocument
+    load: on_demand
+    topics: [purchase order, purchase document, header, document]
+  - path: objects/PurchaseDocumentLine.md
+    title: PurchaseDocumentLine
+    load: on_demand
+    topics: [line, inbound, delivery date, confirmed date, goods receipt, open quantity, purchase order line]
+  - path: objects/Event.md
+    title: Event
+    load: on_demand
+    topics: [event, history, delivery date changed, cause, timestamp, activity, why]

@@ -1,0 +1,91 @@
+# What risk means in this scenario, in terms of the data, and the parameters the detection uses.
+#
+# Detection reads the `parameters` below, so each value has one home. Three are marked "documentation only": they state behaviour the
+# projection has, and changing them changes nothing.
+# Definitions use object and attribute names from the source (see objects/ and glossary.md). They contain no data values.
+#
+# One case exists per material-plant with at least one signal. A material-plant with no signal is quiet.
+# Priority does not gate detection: any committed shortfall raises a case. Priority grades the severity (A20).
+# The quiet conditions Q1 to Q5 are the ways a material-plant can be checked and stay quiet. They follow from BR-06 and from the
+# signal definitions; the customer did not list them.
+# All signals are evaluated on the committed view of demand (production orders and firm sales orders). Forecast demand is
+# shown but never raises a signal (BR-05, BR-06, A17).
+
+parameters:
+  committed_demand_types: [ProductionOrder, SalesOrder]      # BR-04
+  forecast_demand_types: [Forecast]                          # BR-05: shown, never counted, never a reason to spend
+  open_demand_statuses: [Open, PartiallyCovered]             # a Covered requirement is already served; A12 for PartiallyCovered
+  open_inbound_line_statuses: [Open, Confirmed, Delayed, PartiallyReceived]   # a Received line has arrived; its stock is in on-hand
+  inbound_usable_on_confirmed_date: true                     # A13. Documentation of how the projection behaves; no code reads it
+  on_time_bar: 0.90                                          # BR-10, A6: strictly above is reliable, at or below is unreliable
+  required_quality_rating: A                                 # BR-10, A8
+  date_change_activity: Delivery Date Changed                # the event activity that records a moved date (S1)
+  old_date_attribute: oldConfirmedDeliveryDate               # the payload attribute of that event that holds the old confirmed date
+  new_date_attribute: newConfirmedDeliveryDate               # and the one that holds the new confirmed date
+  detection_horizon: all_dated_records                       # A5: every dated demand and inbound line in the data. Documentation only; no code reads it
+  near_term_window_days: null                                # A5: the interview gives no number; null means no cut-off. Documentation only; no code reads it
+  priority_order: [High, Medium, Low]                        # highest first, as the schema enumerates them
+  critical_priority: High                                    # A20: an uncovered committed requirement of this priority or higher makes a case critical
+  case_order: [severity, first_uncovered_date, material_plant_id]   # a reading convention for the list of cases, not a customer rule
+
+signals:
+  - id: S1
+    name: Confirmed delivery date moved later
+    rule_ids: [BR-01]
+    meaning: >
+      A delivery date change event on a purchase document line moved the confirmed delivery date later, the line is still open,
+      and the later date makes the committed projection of the material-plant it supplies worse than the old date would have.
+    how_detected:
+      - Find events with the activity "Delivery Date Changed" on a PurchaseDocumentLine whose payload has an old and a new confirmed delivery date, the new one later.
+      - Keep lines whose status is in open_inbound_line_statuses.
+      - Project the material-plant twice, once with the old date and once with the current confirmed date (the counterfactual).
+      - Raise only if the current projection is worse than the old-date projection: a larger peak committed shortfall, a larger shortfall left at the end of the horizon, a shortfall that lasts longer, or a shortfall where the old date had none.
+    evidence: [line id, vendor, old date, new date, reason, event id, the demand the line was covering, peak shortfall with the old date and with the new date]
+    note: A date that moved later but leaves committed demand covered is not raised (quiet condition Q4).
+
+  - id: S2
+    name: Stock projected below safety stock
+    rule_ids: [BR-02]
+    meaning: >
+      The projected balance of the committed view falls below the material-plant's safety stock on at least one date in the horizon.
+    how_detected:
+      - Project the balance by date (see glossary, "projected balance").
+      - Raise if the lowest projected balance is below safety stock.
+    evidence: [safety stock, on-hand quantity, first date below safety stock, lowest projected balance, the gap between them]
+    note: >
+      The as-of date itself is evaluated. Stock can already be below safety stock on the as-of date; that is a pre-existing gap
+      and a date change did not cause it. The evidence says which part of the gap existed before the slip (the counterfactual
+      shows it).
+
+  - id: S3
+    name: Unreliable vendor on the critical path
+    rule_ids: [BR-03]
+    meaning: >
+      An open inbound line comes from a vendor whose on-time delivery rate is at or below on_time_bar, and the material-plant
+      depends on it: without that line the committed demand would be uncovered, or uncovered for longer or deeper.
+    how_detected:
+      - For each open inbound line of the material-plant, read the vendor's on-time delivery rate.
+      - For a line from an unreliable vendor, project the material-plant without that line.
+      - Raise if the projection without the line has a committed shortfall that is larger (at its peak or at the end of the horizon) or lasts longer than with it, or a shortfall where there was none.
+    evidence: [line id, vendor, on-time rate, the line's open quantity and confirmed date, the shortfall without the line]
+
+severity:
+  critical: "The committed projection has a shortfall that leaves at least one High-priority committed requirement uncovered, in whole or part. Spend is justified (BR-04, BR-11, A20)."
+  watch: "A signal is raised but no High-priority committed requirement is uncovered: stock is projected below safety stock only, or the shortfall leaves only Medium or Low-priority committed requirements uncovered. Spending is not assumed justified; the options are shown and the decision is the customer's (A20)."
+  none: No signal. The material-plant is quiet.
+
+quiet_conditions:
+  - id: Q1
+    meaning: Committed demand is covered on every date and stock stays at or above safety stock.
+  - id: Q2
+    meaning: The only demand that would pull stock down is forecast demand. It is shown but not counted.
+  - id: Q3
+    meaning: An open line from an unreliable vendor exists, but the material-plant does not depend on it. It is seen and not raised.
+  - id: Q4
+    meaning: A confirmed delivery date moved later, but committed demand stays covered and stock stays at or above safety stock. It is seen and not raised.
+  - id: Q5
+    meaning: The inbound lines are already received. Nothing is awaited, so no delivery date can put the material-plant at risk.
+
+reporting:
+  quiet_is_listed: true            # BR-06: a quiet material-plant is listed with what was checked and what was seen but not raised
+  one_case_per_material_plant: true

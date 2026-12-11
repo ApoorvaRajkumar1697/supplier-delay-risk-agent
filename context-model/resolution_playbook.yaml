@@ -1,0 +1,112 @@
+# How the customer wants a risk resolved: the options, their order, the hard constraints and what a recommendation must show.
+#
+# `parameters` are values that anything needing them reads from here (one home). `policies` and `constraints` are rules the tool
+# code applies; they are written here so the reader can see them, and each cites the rule or assumption behind it.
+# Nothing here is a data value.
+# Where the data or the interview does not give a value, it is listed under `unknown` and in assumptions.yaml. It is never invented.
+
+parameters:
+  resolution_order: [transfer, alternate_supplier, partial_split, incumbent_expedite]   # BR-17, A15
+  sender_keeps_safety_stock: true                                                       # BR-08
+  sender_spare_counts_forecast: true                                                    # A10
+  sender_spare_counts_own_inbound: false                                                # A10
+
+policies:
+  - {id: P1, rule_ids: [BR-04], assumption_ids: [A11], text: "The projection consumes stock in requirement-date order, because a balance is date-based."}
+  - {id: P2, rule_ids: [BR-04, BR-12], assumption_ids: [A11], text: "Units a plan secures go to the nearest high-priority requirement first."}
+  - {id: P3, rule_ids: [BR-02, BR-04], assumption_ids: [A22], text: "The need a recommendation covers is the peak committed shortfall (target A). The briefing also shows the balance after the plan, whether safety stock is held, and what further quantity (target B) would hold it."}
+  - {id: P4, rule_ids: [BR-10], assumption_ids: [A9, A21], text: "An alternate supplier is expected to arrive on the as-of date plus its average lead time."}
+  - {id: P5, rule_ids: [BR-15], assumption_ids: [], text: "The fallback is a plan that does not use the first source of the primary plan, because that is the source that may fail. The fixed rule builds it from the customer's order; a model's fallback is checked the same way."}
+  - {id: P6, rule_ids: [BR-15], assumption_ids: [A1], text: "A plan that relies on a source whose arrival is unknown says so, and a fallback that does not rely on it is named when one exists."}
+  - {id: P7, rule_ids: [BR-02, BR-07, BR-10], assumption_ids: [A24], text: "When there is no committed shortfall but stock is projected below its safety stock, the need is target B and a source must arrive by the date of the lowest projected balance (none applies when that is the as-of date)."}
+  - {id: P8, rule_ids: [BR-17], assumption_ids: [A14], text: "The model proposes the plan and a tool checks it. A proposal that breaks a hard constraint is rejected with the reasons and has no figures. A proposal that follows the hard constraints but departs from the customer's order (for example an order from a supplier while a transfer still has spare stock) is accepted and flagged as a deviation, and the briefing says why. Choosing between sources of one kind is the model's judgment, helped by the score, which is a proposal and not the customer's weighting."}
+
+options:
+  - id: transfer
+    name: Stock transfer from another plant
+    rule_ids: [BR-07, BR-08]
+    what: Move stock of the same material from a plant that holds it.
+    eligible_when:
+      - The other plant holds the same material (same material master number, different plant).
+      - The sending plant has spare stock above its own safety stock (A10): the lowest point of its own projected balance minus its safety stock.
+    quantity: Up to the sender's spare stock, up to what the case still needs (target A, A22). Spare stock promised to another case is not counted twice.
+    timing: Transfer lead time is not in the data (A1). The recommendation states the date by which the units must arrive.
+    cost: Not in the data (A2).
+    note: A transfer uses inventory already paid for and is fast; it is the first choice.
+
+  - id: alternate_supplier
+    name: Order from a different approved, reliable supplier
+    rule_ids: [BR-10, BR-11]
+    what: Place an order with a vendor other than the one whose line is delayed.
+    eligible_when:
+      - The vendor is approved for this material-plant (an approval record exists). No new vendor is onboarded.
+      - The vendor's on-time delivery rate is strictly above on_time_bar.
+      - The vendor's quality rating equals required_quality_rating.
+      - The expected arrival (as-of date plus the vendor's average lead time) is on or before the first uncovered date.
+    quantity: What the transfer cannot cover, up to what the case still needs (target A, A22). Supplier capacity is not in the data (A4).
+    cost: A premium is acceptable for committed demand (BR-11) but its size is not in the data (A3).
+    note: A vendor that fails a condition is listed as ruled out with the reason.
+
+  - id: partial_split
+    name: Partial coverage
+    rule_ids: [BR-12, BR-04]
+    what: Cover the nearest high-priority requirement with the fastest source and let lower-priority or later demand wait for the original delivery.
+    use_when: Sources together cannot cover all committed demand by the dates it is needed.
+    note: >
+      A deliberate choice, not the default (BR-12). It adds receiving and admin work. Secured units go to the nearest
+      high-priority requirement first (A11). If the date-based projection covers a lower-priority order while a
+      higher-priority one waits, the briefing says so and leaves the decision to the Materials Planning Lead.
+
+  - id: incumbent_expedite
+    name: Ask the incumbent vendor to deliver earlier
+    rule_ids: [BR-09]
+    what: Ask the vendor of the delayed line for an earlier date.
+    use_when: Last resort only, after the options above.
+    note: An earlier date is not in the data. Any promise is weak evidence, because the vendor's reliability is poor.
+
+constraints:
+  - Never use a vendor that is not approved for the material-plant (BR-10).
+  - Never use a vendor at or below on_time_bar, or below the required quality rating, as a supplier alternative (BR-10).
+  - Never take stock from a plant below its own safety stock (BR-08).
+  - Never spend on forecast demand (BR-05).
+  - Never count an option that cannot arrive in time as covering; say it is ruled out, with the reason (A21).
+
+scoring:
+  purpose: Rank options within a kind (for example two eligible suppliers) and show the trade-offs. The customer's order decides between kinds (BR-17).
+  axes: [preference, coverage, reliability, time_slack, cost]
+  weights_status: proposal   # not given by the customer (A14): proposed by the builder, shown as a proposal, changeable here
+  weights: {preference: 0.30, coverage: 0.25, reliability: 0.20, time_slack: 0.15, cost: 0.10}
+  neutral_score: 0.5         # what an axis scores when its input is not in the data (transfer time, any cost)
+  transfer_reliability: 1.0  # A25: an internal transfer counts as fully reliable; the data has no per-plant transfer history
+  axis_meaning:
+    preference: Position of the option's kind in resolution_order, 1 for the first kind down to 0 for the last.
+    coverage: Share of the need the option can cover (a supplier's capacity is not in the data, so it is taken as able to cover all, A4).
+    reliability: The vendor's on-time delivery rate. A transfer has no rate in the data and takes transfer_reliability (A25).
+    time_slack: Days between the expected arrival and the first uncovered date, as a share of the days from the as-of date to that date; not in the data for a transfer.
+    cost: Not in the data, so neutral.
+  cost_axis: unknown_counts_as_neutral
+
+unknown:
+  - {item: transfer lead time, assumption: A1}
+  - {item: transfer cost, assumption: A2}
+  - {item: supplier price premium, assumption: A3}
+  - {item: supplier capacity, assumption: A4}
+  - {item: an earlier date from the incumbent, assumption: A16}
+  - {item: transfer reliability per sending plant (its history of moving stock on time), assumption: A25}
+
+sensitivities:      # labelled alternative figures shown beside the main one, never used to decide (A10)
+  - Spare stock with the sender's forecast ignored.
+  - Spare stock counting the sender's own inbound lines.
+  - The latest transfer lead time that still arrives in time (A1).
+  - Days of slack between each source's arrival and the first uncovered date.
+
+recommendation_must_show:      # BR-13, BR-14, BR-15
+  - Who chose the plan. A plan the model proposed is shown as passing the check, with any departure from the customer's order and the model's reason for it.
+  - The computed shortfall: how much and by when, with the uncovered window.
+  - Why: which line moved, from which date to which date, which demand it was covering, and what the shortfall would have been with the old date.
+  - The primary resolution, with each source, quantity and date.
+  - A fallback if the primary cannot fully close the gap, or an explicit statement that none exists.
+  - The options that were ruled out and why.
+  - The balance after the plan: the lowest projected balance, whether safety stock is held, and the further quantity and sources that would hold it (A22).
+  - The assumptions used and which are still open.
+  - The evidence: record ids behind every figure.

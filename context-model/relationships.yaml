@@ -1,0 +1,94 @@
+# How the objects join. This file is the one place joins are written down: the code reads it and builds every join from it
+# (app/graph.py), so no join is written anywhere else. A reader, an agent or the interpreter never has to guess a join.
+#
+# `declared` repeats the source relationships. Each has a `type` (its name going from -> to), an `inverse` (its name going to -> from),
+# and `keys`: the binding of the relationship to the columns of the relational model (data-model/schema.sql), which is what a context
+# model does: it maps meaning onto the tables. The model that reasons never sees the keys; it sees names and descriptions. A test checks
+# every binding against the foreign keys of the DDL, so the two cannot drift. `via` is the source attribute name.
+# `table_join` states the same join in words for a reader; a test checks it against `keys`.
+# Each declared relationship has a plain `description` (forward) and `inverse_description`, which the tools show to the model and to a person reading a result.
+# `additional` are relationships the source does not declare but the data supports (the same material at another plant; the event log).
+# `derived` are named paths, the questions the agent asks most, as chains of relationships (`steps`, each a relationship name).
+# No data values here.
+
+declared:
+  - {from: PurchaseDocumentLine, to: PurchaseDocument, type: belongsTo, inverse: hasLines, description: "The purchase document a line is on.", inverse_description: "The lines on a purchase document.", cardinality: many-to-one, via: purchaseDocumentId,
+     keys: {from: purchase_document_id, to: purchase_document_id},
+     table_join: "purchase_document_line.purchase_document_id = purchase_document.purchase_document_id"}
+  - {from: PurchaseDocumentLine, to: PurchaseRequirement, type: convertedFrom, inverse: convertedInto, description: "The purchase requirement a line was converted from.", inverse_description: "The lines a purchase requirement was converted into.", cardinality: many-to-one, via: purchaseRequirementId,
+     keys: {from: purchase_requirement_id, to: purchase_requirement_id},
+     table_join: "purchase_document_line.purchase_requirement_id = purchase_requirement.purchase_requirement_id"}
+  - {from: PurchaseDocumentLine, to: MaterialPlant, type: supplies, inverse: hasSupplyLines, description: "The material-plant a purchase line supplies.", inverse_description: "The purchase lines that supply a material-plant.", cardinality: many-to-one, via: materialPlantId,
+     keys: {from: material_plant_id, to: material_plant_id},
+     table_join: "purchase_document_line.material_plant_id = material_plant.material_plant_id"}
+  - {from: PurchaseDocument, to: Vendor, type: placedWith, inverse: hasDocuments, description: "The vendor a purchase document is placed with.", inverse_description: "The purchase documents placed with a vendor.", cardinality: many-to-one, via: vendorId,
+     keys: {from: vendor_id, to: vendor_id},
+     table_join: "purchase_document.vendor_id = vendor.vendor_id"}
+  - {from: PurchaseRequirement, to: MaterialPlant, type: requests, inverse: hasRequirements, description: "The material-plant a purchase requirement is for.", inverse_description: "The purchase requirements for a material-plant.", cardinality: many-to-one, via: materialPlantId,
+     keys: {from: material_plant_id, to: material_plant_id},
+     table_join: "purchase_requirement.material_plant_id = material_plant.material_plant_id"}
+  - {from: MaterialRequirements, to: MaterialPlant, type: demands, inverse: hasDemands, description: "The material-plant a demand is against.", inverse_description: "The demands against a material-plant.", cardinality: many-to-one, via: materialPlantId,
+     keys: {from: material_plant_id, to: material_plant_id},
+     table_join: "material_requirements.material_plant_id = material_plant.material_plant_id"}
+  - {from: Vendor, to: MaterialPlant, type: approvedToSupply, inverse: hasApprovedVendors, description: "The material-plants a vendor is approved to supply.", inverse_description: "The vendors approved to supply a material-plant.", cardinality: many-to-many, via: approvedForMaterials,
+     keys: {junction: vendor_material_plant_approval, from: vendor_id, to: material_plant_id},
+     table_join: "vendor_material_plant_approval (vendor_id, material_plant_id), the junction table"}
+
+additional:
+  - name: atOtherPlants
+    kind: same_attribute
+    from: MaterialPlant
+    to: MaterialPlant
+    cardinality: one-to-many
+    keys: {attribute: material_id, exclude: plant_id}
+    description: The material-plants with the same material number at a different plant (the transfer candidates).
+  - name: hasEvents
+    kind: polymorphic
+    from: any object
+    to: Event
+    cardinality: one-to-many
+    keys: {type_column: object_type, id_column: object_id}
+    description: An event points at any object by its type and id. It is not a declared foreign key; the loader checks it.
+
+derived:
+  - name: inbound_supply
+    question: What inbound supply does a material-plant have, and from whom?
+    from: MaterialPlant
+    steps: [hasSupplyLines, belongsTo, placedWith]
+    meaning: Each purchase line that supplies the material-plant, with its document and vendor. Which lines are still open (status Open, Confirmed, Delayed, PartiallyReceived) is a rule, applied by the tools.
+  - name: demands
+    question: What demand is against a material-plant?
+    from: MaterialPlant
+    steps: [hasDemands]
+    meaning: The requirements against the material-plant. Committed is ProductionOrder and SalesOrder; open is Open and PartiallyCovered. Both are rules, applied by the tools.
+  - name: line_document
+    question: Which document is a line on, and with which vendor?
+    from: PurchaseDocumentLine
+    steps: [belongsTo]
+    meaning: The document of the line; the document carries the vendor id, the date and the currency.
+  - name: vendor_of_line
+    question: Who is the vendor of a line?
+    from: PurchaseDocumentLine
+    steps: [belongsTo, placedWith]
+    meaning: Line to document to vendor.
+  - name: line_events
+    question: Why did a delivery date move?
+    from: PurchaseDocumentLine
+    steps: [hasEvents]
+    meaning: The events of the line. The activity "Delivery Date Changed" carries the old date, the new date and the reason in its payload.
+  - name: other_plants
+    question: Which other plants hold the same material?
+    from: MaterialPlant
+    steps: [atOtherPlants]
+    meaning: The same material number at a different plant.
+  - name: approved_vendors
+    question: Which vendors may supply a material-plant?
+    from: MaterialPlant
+    steps: [hasApprovedVendors]
+    meaning: The vendors with an approval record for it (the junction table). The incumbent is excluded and the reliability and quality rules in the playbook are applied by the tools.
+  - question: Which demand was a delayed line covering?
+    meaning: The committed demands of the line's material-plant that fall on or after the old confirmed date; the projection with the old date against the projection with the new date shows which became uncovered. A calculation, not a join.
+  - question: Which material-plants does a plant hold?
+    meaning: Material-plants with that plant id. A question about a plant is a question about each of them (select MaterialPlant by plant_id).
+  - question: What did this line cost per unit and in which currency?
+    meaning: PurchaseDocumentLine.netPrice with PurchaseDocument.currency (follow belongsTo).
